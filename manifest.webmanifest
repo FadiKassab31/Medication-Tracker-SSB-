@@ -1,1 +1,1 @@
-{"name":"Medication Tracker","short_name":"Medication","start_url":"./","display":"standalone","background_color":"#f3f5f4","theme_color":"#0b6b57","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}
+{"name":"SCB Medication Tracker","short_name":"SCB Med Tracker","start_url":"./","display":"standalone","background_color":"#f3f5f4","theme_color":"#0b6b57","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}

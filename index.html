@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Medication Tracker</title>
+<title>SCB Medication Tracker</title>
 <meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Medication">
+<meta name="apple-mobile-web-app-title" content="SCB Med Tracker">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <style>
@@ -62,6 +62,7 @@ li span{font-size:15px}li.day span{font-size:13px}
 .panel{background:var(--card);border-radius:16px;padding:16px;width:100%;max-width:360px}.panel input{width:100%;margin-bottom:10px}.panel .row button{flex:1}
 .chip{border-radius:99px;font-size:17px;font-weight:600;padding:4px 14px;margin-top:4px}
 #oTimes button.add,button.add{border-style:dashed;border-radius:99px;font-size:13px;min-height:32px;padding:4px 12px}
+.nrow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;font-size:14px;color:var(--mut)}.nrow span{flex:1}#setup .nrow input{width:64px!important;min-width:0;flex:none;text-align:center;margin:0!important;padding-left:4px;padding-right:4px}#setup label{margin-top:14px}#setup .row{margin-top:18px}
 #setup{position:fixed;inset:0;background:rgba(0,0,0,.5);overflow:auto;padding:16px;z-index:6}#setup .panel{margin:0 auto}#setup label{display:block;font-size:14px;color:var(--mut)}#setup input{display:block;width:100%;margin:2px 0 10px;color:var(--ink)}
 </style>
 </head>
@@ -81,6 +82,7 @@ li span{font-size:15px}li.day span{font-size:13px}
 <div id="lastBox"><div class="lab">Last taken</div>
 <div class="val" id="oLast">—</div></div>
 <button class="take" id="oBtn" disabled>I took Medicine 1 now</button>
+<button id="remBtn" hidden style="margin-top:8px;width:100%"></button>
 </section>
 
 <section id="sCard">
@@ -96,6 +98,7 @@ li span{font-size:15px}li.day span{font-size:13px}
 <div class="lab" id="noteMsg" role="status"></div>
 <div class="row" style="margin-top:10px"><button id="csv" disabled>Send records</button><button id="backup">Save backup</button><button id="restoreBtn">Restore backup</button><input type="file" id="restore" accept=".json,application/json" hidden></div>
 <p class="lab" id="exMsg"></p>
+<button id="bkNote" hidden style="margin-top:10px;width:100%;background:#fff8e1;color:#5a4500;border:1px solid #e8d48a"></button>
 <button id="setupBtn">Medicine details</button>
 </section>
 
@@ -103,11 +106,12 @@ li span{font-size:15px}li.day span{font-size:13px}
 <div id="setup" class="over-all" hidden><div class="panel" role="dialog" aria-modal="true" aria-labelledby="suTitle">
 <h2 id="suTitle">Medicine details</h2>
 <p class="lab">Saved only on this phone.</p>
-<label>Daytime medicine (4 a day)<input id="c_n1" autocomplete="off"></label>
-<label>Pills per dose<input id="c_pills" inputmode="decimal"></label>
-<label>First ingredient<input id="c_i1" autocomplete="off"></label><label>mg in each pill<input id="c_m1" inputmode="decimal"></label>
-<label>Second ingredient<input id="c_i2" autocomplete="off"></label><label>mg in each pill<input id="c_m2" inputmode="decimal"></label>
-<label>Night-time medicine<input id="c_n2" autocomplete="off"></label>
+<label>Daytime medicine name:<input id="c_n1" autocomplete="off"></label>
+<div class="nrow"><span>Number of pills to take (dosage):</span><input id="c_pills" inputmode="numeric" data-num></div>
+<div class="nrow"><span>Number of doses per day:</span><input id="c_perday" inputmode="numeric" data-num></div>
+<div class="nrow"><span>Hours between doses:</span><input id="c_gap" inputmode="decimal" data-num="dec" placeholder="4.5"></div>
+<label>Night-time medicine name:<input id="c_n2" autocomplete="off"></label>
+<div class="nrow"><span>Number of pills to take (dosage):</span><input id="c_pills2" inputmode="numeric" data-num></div>
 <div class="row"><button id="suSave">Save</button><button id="suCancel">Cancel</button></div>
 <div class="lab" id="suMsg" role="status"></div>
 </div></div>
@@ -121,19 +125,19 @@ li span{font-size:15px}li.day span{font-size:13px}
 /* everything is kept on this phone, in the browser's own storage */
 const KEY="medlog-v1";
 const Store=(()=>{
-  let data={}, broken=false, listener=null;
-  const load=()=>{try{const t=localStorage.getItem(KEY);data=t?JSON.parse(t):{};broken=false}catch(e){broken=true}};
+  let data={}, broken=false, mem=false, listener=null;
+  const load=()=>{let t=null;try{t=localStorage.getItem(KEY)}catch(e){mem=true;return}try{data=t?JSON.parse(t):{};broken=false}catch(e){broken=true}};
   load();
   const emit=()=>listener&&listener({metadata:{fromCache:false},docs:Object.keys(data).map(id=>({id,data:()=>data[id]}))});
-  const commit=next=>{if(broken)throw new Error("unreadable");localStorage.setItem(KEY,JSON.stringify(next));data=next;emit()};
+  const commit=next=>{if(broken)throw new Error("unreadable");if(!mem)localStorage.setItem(KEY,JSON.stringify(next));data=next;emit()};
   window.addEventListener("storage",()=>{load();emit()});
   return {
-    ok:()=>!broken, all:()=>data,
+    ok:()=>!broken, mem:()=>mem, all:()=>data,
     replace:next=>{broken=false;commit(next)},
     doc:path=>{const id=path.split("/")[1];return{
       get:async()=>({exists:!!data[id],data:()=>data[id]}),
-      set:async v=>commit({...data,[id]:v}),
-      update:async v=>{const doses={...data[id].doses};for(const k in v.doses)doses[k]={...doses[k],...v.doses[k]};commit({...data,[id]:{...data[id],...v,doses}})}
+      set:async v=>commit({...data,[id]:{...v,plan:(v.plan||planNow())}}),
+      update:async v=>{const doses={...data[id].doses};for(const k in v.doses)doses[k]={...doses[k],...v.doses[k]};commit({...data,[id]:{...data[id],...v,doses,plan:v.plan||(data[id]&&data[id].plan)||planNow()}})}
     }},
     collection:()=>({orderBy(){return this},limit(){return this},onSnapshot(f){listener=f;emit()}})
   };
@@ -141,11 +145,14 @@ const Store=(()=>{
 /* share sheet on the phone, ordinary download elsewhere */
 async function saveFile({filename,data},type){
   const file=new File([data],filename,{type:type||"text/csv"});
-  if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});return}
+  if(navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file]});return}
+    catch(e){if(e&&e.name==="AbortError")return}
+  }
   const a=Object.assign(document.createElement("a"),{href:URL.createObjectURL(file),download:filename});
-  document.body.append(a);a.click();a.remove();
+  document.body.append(a);a.click();setTimeout(()=>a.remove(),1000);
 }
-const MAX=4, $=id=>document.getElementById(id), GAP=4.5*36e5, NAMES={o:"Medicine 1",s:"Medicine 2"};
+let MAX=4, GAP=4.5*36e5; const $=id=>document.getElementById(id), NAMES={o:"Medicine 1",s:"Medicine 2"};
 let db=null, dl=null, days={}, ready=false, chain=Promise.resolve(), armed={};
 const pad=n=>String(n).padStart(2,"0");
 const ymd=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
@@ -197,8 +204,10 @@ function tap(med){
   if(Date.now()-tapped<1500)return;
   const list=all().filter(x=>x.med===med), now=Date.now();
   const extra=med==="o"&&list.filter(x=>date(x.at)===date(now)).length>=MAX;
-  const repeat=med==="o"?extra||list.some(x=>Math.abs(now-x.at)<36e5):list.some(x=>night(x.at)===night(now));
-  guard($(med+"Btn"),med,repeat,med==="o"?(extra?"All "+MAX+" taken today. Tap again to add":"Taken under an hour ago. Tap again to add"):"Already recorded tonight. Tap again to add",()=>{tapped=now;record(med,now)});
+  const last=list.reduce((m,x)=>Math.max(m,x.at),0), early=med==="o"&&last&&now<last+GAP;
+  const doneO=all().filter(x=>x.med==="o"&&x.key===night(now)).length, short=med==="s"&&doneO<MAX, again=med==="s"&&list.some(x=>night(x.at)===night(now));
+  const repeat=med==="o"?extra||early:again||short;
+  guard($(med+"Btn"),med,repeat,med==="o"?(extra?"All "+MAX+" taken today. Tap again to add":"Next dose is not due until "+show(last+GAP)+". Tap again to add"):again?"Already recorded tonight. Tap again to add":"You haven't taken all "+MAX+" doses of "+NAMES.o+" yet ("+doneO+" of "+MAX+"). Tap again to add",()=>{tapped=now;record(med,now)});
 }
 $("oBtn").onclick=()=>tap("o");$("sBtn").onclick=()=>tap("s");
 /* null means today, so the page moves on by itself at midnight */
@@ -252,11 +261,13 @@ function pill(box,xs,mark,empty,key){
   if(!xs.length&&ready)box.append(" ",addTag("s",key,"+ Add"));
 }
 function render(){
-  const key=viewKey(), isToday=key===ymd(new Date()), vAt=new Date(key+"T12:00:00").getTime();
+  try{bkInfo()}catch(e){}
+  const key=viewKey();MAX=planOf(key).perday;
+  const isToday=key===ymd(new Date()), vAt=new Date(key+"T12:00:00").getTime();
   $("pick").max=ymd(new Date());$("pick").value=key;
   $("today").textContent=new Date(vAt).toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
   $("nextDay").disabled=isToday;$("backToday").hidden=isToday;
-  for(const q of[".ring","#lastBox","#oBtn","#sBtn"])document.querySelector(q).hidden=!isToday;
+  for(const q of["#lastBox","#oBtn","#sBtn"])document.querySelector(q).hidden=!isToday;
   syncNote();
   const list=all(), now=Date.now(), o=list.find(x=>x.med==="o"), s=list.filter(x=>x.med==="s");
   if(o){const next=o.at+GAP;
@@ -265,10 +276,17 @@ function render(){
     $("oLast").textContent=show(o.at);$("oLast").append(Object.assign(document.createElement("div"),{className:"lab",textContent:dur(now-o.at)+" ago"}));
   }else{$("oNext").textContent="—";$("oLeft").textContent="";$("arc").style.strokeDashoffset=100;$("oLast").textContent=ready?"Nothing recorded yet":"—"}
   const todays=list.filter(x=>x.med==="o"&&x.key===key).reverse();
-  $("oCount").textContent=ready?todays.length:"–";$("oCountLab").textContent="of "+MAX+" doses"+(isToday?" today":"");
+  $("oCount").textContent=ready?todays.length:"–";$("oCountLab").textContent="of "+MAX+" doses"+(isToday?" today":"");if(!isToday&&!todays.length)$("oCountLab").textContent="of "+MAX+" doses · not recorded";
   const done=todays.length>=MAX, none=ready&&!todays.length;
   $("oCap").textContent=done?"All "+MAX+" taken":none?"First dose today":"Next dose due";
-  if(done||none){$("oNext").textContent=done?"Done":"Not yet";$("oNext").className="big";$("oLeft").className="";$("oLeft").textContent=done?"Next dose tomorrow":"";$("arc").style.strokeDashoffset=done?0:100;$("arc").setAttribute("class","")}
+  if(!isToday){
+    $("oCap").textContent="Doses recorded";$("oLeft").className="";$("arc").setAttribute("class","");
+    $("oNext").className="big";$("oNext").textContent=done?"Done":none?"None":todays.length+" of "+MAX;
+    $("oLeft").textContent=none?"Not recorded":done?"All "+MAX+" taken":todays.length+" of "+MAX+" recorded";
+    $("arc").style.strokeDashoffset=100-Math.min(100,todays.length/MAX*100);
+  }else if(done||none){$("oNext").textContent=done?"Done":"Not yet";$("oNext").className="big";$("oLeft").className="";$("oLeft").textContent=done?"Next dose tomorrow":"";$("arc").style.strokeDashoffset=done?0:100;$("arc").setAttribute("class","")}
+  {const rb=$("remBtn"),nx=o?o.at+GAP:0,show_=isToday&&o&&nx>now&&todays.length<MAX;
+   rb.hidden=!show_;if(show_){rb.textContent="🔔 Remind me at "+show(nx)+" (add to calendar)";rb.dataset.at=nx;rb.dataset.n=todays.length+1;rb.dataset.of=MAX}}
   $("oTimes").textContent="";for(const x of todays)$("oTimes").append(Object.assign(document.createElement("button"),{textContent:show(x.at)+" ✎",onclick:()=>edit(x.id)}));
   if(ready)$("oTimes").append(addTag("o",key,"+ Add"));
   const tonight=isToday?night(now):key, p=new Date(tonight+"T12:00:00");p.setDate(p.getDate()-1);
@@ -301,44 +319,74 @@ const cell=v=>{let t=String(v);if(/^[=+\-@]/.test(t))t="'"+t;return '"'+t.replac
 $("csv").onclick=async()=>{
   saveNote();await chain;
   const tz=Intl.DateTimeFormat().resolvedOptions().timeZone, list=all().reverse(), out=[];
-  const per=Number(cfg.pills)||0, ing=per?[[cfg.i1,cfg.m1],[cfg.i2,cfg.m2]].filter(([name,mg])=>name&&Number(mg)>0).map(([name,mg])=>({name,mg:Number(mg)})):[];
+  const strength=(per,a,am,b,bm)=>{per=Number(per)||0;const g=[[a,am],[b,bm]].filter(([n,m])=>n&&Number(m)>0);return{per,g:[]}};
   for(const key of Object.keys(days).sort()){
     const items=list.filter(x=>x.key===key), note=days[key].note||"";
     if(!items.length&&!note)continue;
-    const at=new Date(key+"T12:00:00").getTime(), times=med=>items.filter(x=>x.med===med).map(x=>show(x.at));
-    const n=times("o").length;
-    const extra=per?[n*per,...ing.map(g=>n*per*g.mg)]:[];
-    out.push([full(at),day(at),n,times("o").join(", "),...extra,times("s").join(", "),note,tz].map(cell).join(","));
+    const pl=planOf(key), at=new Date(key+"T12:00:00").getTime(), times=med=>items.filter(x=>x.med===med).map(x=>show(x.at));
+    const n=times("o").length, m=times("s").length;
+    const d1=strength(pl.pills,pl.i1,pl.m1,pl.i2,pl.m2), d2=strength(pl.pills2,pl.j1,pl.k1,pl.j2,pl.k2);
+    const tot=(d,c)=>d.per?(d.g.length?d.g.map(([nm,mg])=>c*d.per*Number(mg)+" mg "+nm).join("; "):(c*d.per)+(c*d.per===1?" pill":" pills")):"";
+    const plan1=(pl.n1||NAMES.o)+": "+pl.perday+" doses a day, "+pl.gap+" h apart"+(d1.per?", "+d1.per+(d1.per===1?" pill":" pills")+" per dose"+(d1.g.length?" (each pill "+d1.g.map(([nm,mg])=>mg+" mg "+nm).join(" + ")+")":""):"");
+    const plan2=(pl.n2||NAMES.s)+(d2.per?": "+d2.per+(d2.per===1?" pill":" pills")+" per dose"+(d2.g.length?" (each pill "+d2.g.map(([nm,mg])=>mg+" mg "+nm).join(" + ")+")":""):"");
+    out.push([full(at),day(at),n+" of "+pl.perday+" taken",times("o").join(", "),tot(d1,n),times("s").join(", "),m?tot(d2,m):"",plan1+". "+plan2+".",note,tz].map(cell).join(","));
   }
   if(!out.length){$("exMsg").textContent="Nothing to download yet.";return}
-  const A=NAMES.o, about=A+": "+(per?per+" pills per dose, ":"")+MAX+" doses a day."+(ing.length?" Each pill: "+ing.map(g=>g.mg+" mg "+g.name).join(" and ")+".":"");
-  const cols=["Date","Day",A+" doses",A+" times",...(per?[A+" pills",...ing.map(g=>g.name+" mg ("+A+")")]:[]),NAMES.s+" time","Notes","Time zone"];
-  const data="\ufeff"+cell(about)+"\r\n\r\n"+cols.map(cell).join(",")+"\r\n"+out.join("\r\n");
+  const cols=["Date","Day","Doses taken",NAMES.o+" times",NAMES.o+" total",NAMES.s+" time",NAMES.s+" total","Settings that day","Notes","Time zone"];
+  const data="\ufeff"+cols.map(cell).join(",")+"\r\n"+out.join("\r\n");
   try{await dl.save({filename:"Medication log "+ymd(new Date())+".csv",data});$("exMsg").textContent=""}
   catch(e){$("exMsg").textContent="The file was not saved. Please try again."}
 };
 
-const CFG="medlog-setup", FIELDS=["n1","pills","i1","m1","i2","m2","n2"];
+const CFG="medlog-setup", FIELDS=["n1","gap","perday","pills","n2","pills2"];
 let cfg={};try{cfg=JSON.parse(localStorage.getItem(CFG))||{}}catch(e){}
+if(window.PREVIEW_CFG&&!cfg.n1)cfg=window.PREVIEW_CFG;
+const planOf_=c=>{const g=Number(c.gap),n=Math.round(Number(c.perday));return{gap:g>=0.5&&g<=24?g:4.5,perday:n>=1&&n<=12?n:4,n1:c.n1||"",n2:c.n2||"",pills:c.pills||"",i1:c.i1||"",m1:c.m1||"",i2:c.i2||"",m2:c.m2||"",pills2:c.pills2||"",j1:c.j1||"",k1:c.k1||"",j2:c.j2||"",k2:c.k2||""}};
+function planNow(){return planOf_(cfg)}
+function planOf(key){return (days[key]&&days[key].plan)||planNow()}
 function applyConfig(){
   NAMES.o=cfg.n1||"Medicine 1";NAMES.s=cfg.n2||"Medicine 2";
   $("oName").textContent=NAMES.o;$("sName").textContent=NAMES.s;
   $("oBtn").textContent="I took "+NAMES.o+" now";$("sBtn").textContent="I took "+NAMES.s+" now";
-  $("oSched").textContent=(cfg.pills?cfg.pills+" pills · ":"")+"4 a day · 4.5 h apart";
+  const g=Number(cfg.gap), n=Math.round(Number(cfg.perday));
+  GAP=(g>=0.5&&g<=24?g:4.5)*36e5;MAX=n>=1&&n<=12?n:4;
+  $("oSched").textContent=(cfg.pills?cfg.pills+" pills · ":"")+MAX+" a day · "+(GAP/36e5)+" h apart";
 }
+document.querySelectorAll("[data-num]").forEach(i=>i.oninput=()=>{i.value=i.dataset.num==="dec"?i.value.replace(/[^0-9.]/g,"").replace(/(\..*)\./g,"$1"):i.value.replace(/\D/g,"")});
 function openSetup(){for(const f of FIELDS)$("c_"+f).value=cfg[f]||"";$("suMsg").textContent="";$("setup").hidden=false}
 $("setupBtn").onclick=openSetup;
 $("suCancel").onclick=()=>$("setup").hidden=true;
 $("suSave").onclick=()=>{
   const next={};for(const f of FIELDS)next[f]=$("c_"+f).value.trim();
   if(!next.n1||!next.n2){$("suMsg").textContent="Enter both medicine names.";return}
-  try{localStorage.setItem(CFG,JSON.stringify(next))}catch(e){$("suMsg").textContent="That did not save.";return}
-  cfg=next;applyConfig();$("setup").hidden=true;render();
+  if(next.gap&&!(Number(next.gap)>=0.5&&Number(next.gap)<=24)){$("suMsg").textContent="Hours between doses: enter a number from 0.5 to 24.";return}
+  if(next.perday&&!(Number.isInteger(Number(next.perday))&&Number(next.perday)>=1&&Number(next.perday)<=12)){$("suMsg").textContent="Doses per day: enter a whole number from 1 to 12.";return}
+  try{if(!Store.mem())localStorage.setItem(CFG,JSON.stringify(next))}catch(e){$("suMsg").textContent="That did not save.";return}
+  cfg=next;applyConfig();$("setup").hidden=true;
+  const tk=ymd(new Date());if(days[tk])Store.doc("days/"+tk).update({plan:planNow(),doses:{}});
+  render();
 };
 
+function bkInfo(){
+  let t=0;try{t=Number(localStorage.getItem("medlog-lastbackup"))||0}catch(e){}
+  const has=Object.keys(days).length>0, b=$("bkNote");
+  if(!has){b.hidden=true;return}
+  const n=t?Math.floor((Date.now()-t)/864e5):-1;
+  b.textContent=n<0?"Last backup: never · tap to save":n===0?"Last backup: today":"Last backup: "+n+(n===1?" day":" days")+" ago · tap to save";
+  b.hidden=false;
+}
+$("remBtn").onclick=()=>{
+  const at=Number($("remBtn").dataset.at);if(!at)return;
+  const z=t=>new Date(t).toISOString().replace(/[-:]/g,"").replace(/\.\d+Z$/,"Z");
+  const title="Dose "+$("remBtn").dataset.n+" of "+$("remBtn").dataset.of+" due "+show(at)+": "+NAMES.o, uid=at+"@ssb-medication-tracker";
+  const ics=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//SCB Medication Tracker//EN","BEGIN:VEVENT","UID:"+uid,"DTSTAMP:"+z(Date.now()),"DTSTART:"+z(at),"DTEND:"+z(at+10*6e4),"SUMMARY:"+title,"BEGIN:VALARM","ACTION:DISPLAY","DESCRIPTION:"+title,"TRIGGER:PT0S","END:VALARM","END:VEVENT","END:VCALENDAR"].join("\r\n");
+  const a=Object.assign(document.createElement("a"),{href:URL.createObjectURL(new Blob([ics],{type:"text/calendar"})),download:"Next dose "+show(at).replace(/:/g,".")+".ics"});
+  document.body.append(a);a.click();setTimeout(()=>a.remove(),1000);
+};
+$("bkNote").onclick=()=>$("backup").click();
 $("backup").onclick=async()=>{
   saveNote();await chain;
-  try{await saveFile({filename:"Medication backup "+ymd(new Date())+".json",data:JSON.stringify({...Store.all(),setup:cfg})},"application/json");$("exMsg").textContent=""}
+  try{await saveFile({filename:"Medication backup "+ymd(new Date())+".json",data:JSON.stringify({...Store.all(),setup:cfg})},"application/json");$("exMsg").textContent="";try{localStorage.setItem("medlog-lastbackup",String(Date.now()))}catch(e){}bkInfo()}
   catch(e){$("exMsg").textContent="The backup was not saved."}
 };
 $("restoreBtn").onclick=()=>$("restore").click();
@@ -350,7 +398,7 @@ $("restore").onchange=async()=>{
     const good=next&&typeof next==="object"&&Object.entries(next).every(([k,v])=>/^\d{4}-\d\d-\d\d$/.test(k)&&v&&typeof v.doses==="object");
     if(!good)throw new Error("not a backup");
     /* days in the backup are added or replaced; other days are kept */
-    noteDirty=false;Store.replace({...Store.all(),...next});noteKey=null;render();if(saved&&saved.n1){cfg=saved;localStorage.setItem(CFG,JSON.stringify(cfg));applyConfig();render()}$("exMsg").textContent="Backup restored.";
+    noteDirty=false;Store.replace({...Store.all(),...next});noteKey=null;render();if(saved&&saved.n1){cfg=saved;if(!Store.mem())localStorage.setItem(CFG,JSON.stringify(cfg));applyConfig();render()}$("exMsg").textContent="Backup restored.";
   }catch(e){$("exMsg").textContent="That file could not be restored."}
 };
 
@@ -365,7 +413,7 @@ else{
     ready=true;for(const id of["oBtn","sBtn","note","csv"])$(id).disabled=false;
     render();
   });
-  $("status").textContent="";
+  $("status").textContent=Store.mem()?"This browser is not keeping records. They will be lost when you close it.":"";
 }
 setInterval(()=>{if(!Object.keys(armed).some(k=>armed[k]))render()},30000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)render()});
