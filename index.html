@@ -262,7 +262,7 @@ function pill(box,xs,mark,empty,key){
 }
 function render(){
   try{bkInfo()}catch(e){}
-  const key=viewKey();MAX=planOf(key).perday;
+  const key=viewKey();MAX=planOf(key).perday;{const pl_=planOf(key);$("oSched").textContent=(pl_.pills?pl_.pills+(Number(pl_.pills)===1?" pill":" pills")+" · ":"")+pl_.perday+" a day · "+pl_.gap+" h apart"}
   const isToday=key===ymd(new Date()), vAt=new Date(key+"T12:00:00").getTime();
   $("pick").max=ymd(new Date());$("pick").value=key;
   $("today").textContent=new Date(vAt).toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
